@@ -1,6 +1,6 @@
 class CssSwipeCard extends HTMLElement {
   static get version() {
-    return 'v2026.7';
+    return 'v2026.8';
   }
 
   constructor() {
@@ -33,6 +33,8 @@ class CssSwipeCard extends HTMLElement {
       custom_css: {},
       current_slide_entity: null,
       slide_css_variable: null,
+      start_card: null,
+      start_card_rules: [],
       cardId: this.cardId,
       ...config
     };
@@ -97,6 +99,9 @@ class CssSwipeCard extends HTMLElement {
       this._onVisibilityChange = () => {
         if (!document.hidden) {
           this.adjustCardContainerHeight();
+          if (this._pendingStart !== undefined) {
+            this.jumpToCard(this._pendingStart.index, this._pendingStart.smooth);
+          }
         }
       };
       document.addEventListener('visibilitychange', this._onVisibilityChange);
@@ -110,7 +115,68 @@ class CssSwipeCard extends HTMLElement {
     
     if (this._hass) {
       this.checkInputNumberState();
+      this.applyStartCard();
     }
+  }
+
+  // Start page. `start_card` is a fixed 1-based page; `start_card_rules` pick one
+  // from entity states, first match wins. The card opens on the chosen page and
+  // follows the rules only when their result changes, so it never pulls the
+  // swiper away from a page the user swiped to while nothing changed.
+  static ruleMatches(rule, states) {
+    const conditions = rule.conditions || [rule];
+    return conditions.every((cond) => {
+      const st = states[cond.entity];
+      const value = st ? String(st.state) : undefined;
+      const list = (v) => (Array.isArray(v) ? v.map(String) : [String(v)]);
+      if (cond.state !== undefined && !list(cond.state).includes(value)) return false;
+      if (cond.state_not !== undefined && list(cond.state_not).includes(value)) return false;
+      return true;
+    });
+  }
+
+  static startCardNumber(config, states) {
+    for (const rule of config.start_card_rules || []) {
+      if (rule && rule.card && CssSwipeCard.ruleMatches(rule, states)) {
+        return Number(rule.card);
+      }
+    }
+    return config.start_card ? Number(config.start_card) : null;
+  }
+
+  applyStartCard() {
+    if (!this._hass || !this._cards || !this._cards.length) {
+      return;
+    }
+    const target = CssSwipeCard.startCardNumber(this.config, this._hass.states);
+    if (target === null || target === this._startTarget) {
+      if (this._pendingStart !== undefined) {
+        this.jumpToCard(this._pendingStart.index, this._pendingStart.smooth);
+      }
+      return;
+    }
+    const first = this._startTarget === undefined;
+    this._startTarget = target;
+    this.jumpToCard(target - 1, !first);
+  }
+
+  // A swiper that has not been laid out yet (inside a hidden section) has no
+  // slide width to scroll by, so the jump waits until it has one.
+  jumpToCard(index, smooth) {
+    const slider = this.shadowRoot.querySelector(`.${this.config.template}`);
+    const first = this._cards && this._cards[0];
+    const isHorizontal = this.config.template === 'slider-horizontal';
+    const slideSize = first ? (isHorizontal ? first.clientWidth : first.clientHeight) : 0;
+    if (!slider || !slideSize) {
+      this._pendingStart = { index, smooth };
+      return;
+    }
+    this._pendingStart = undefined;
+    const safeIndex = Math.max(0, Math.min(Math.round(index), this._cards.length - 1));
+    const position = safeIndex * (slideSize + this.getSlideGap(slider, isHorizontal));
+    slider.scrollTo({ [isHorizontal ? 'left' : 'top']: position, behavior: smooth ? 'smooth' : 'instant' });
+    this.updateCurrentIndex();
+    this.updatePagination();
   }
 
   // HTML and CSS generation methods
@@ -642,6 +708,10 @@ class CssSwipeCard extends HTMLElement {
     const inputNumberEntity = `input_number.${this.config.cardId}`;
     if (oldHass && hass.states[inputNumberEntity] !== oldHass.states[inputNumberEntity]) {
       this.checkInputNumberState();
+    }
+
+    if (this.config.start_card || (this.config.start_card_rules || []).length) {
+      this.applyStartCard();
     }
   }
 

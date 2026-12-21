@@ -104,6 +104,8 @@ Add a card with type `custom:css-swipe-card`:
 | `custom_css` | | none | see [`Styling`](#styling) | customize design of the swipe card based on various shortcuts |
 | `slide_css_variable` | string | none | a CSS custom property name, e.g. `--calendar-slide` | sets `--name` (visible slide, 1-based) and `--name-1`, `--name-2`, … (1 for the visible slide, 0 otherwise) on the page root, so any card on the page can react instantly without a helper — see [`Automations`](#automations) |
 | `current_slide_entity` | string | none | an `input_number` entity id | the card writes the visible slide number (1, 2, …) to this helper on every slide change and on load, so other cards can react to it — see [`Automations`](#automations) |
+| `start_card` | number | none | 1, 2, … | the slide the card opens on — see [`Start slide`](#start-slide) |
+| `start_card_rules` | list | none | rules with `card` and an entity state | pick the start slide from entity states, first match wins; the card also moves when the result changes — see [`Start slide`](#start-slide) |
 
 ## Drop shadows
 
@@ -292,6 +294,28 @@ card_mod:
 ```
 
 On a wall panel with several tablets, give each tablet its own helper, or swiping on one moves the state on all of them.
+
+### Start slide
+
+`start_card` opens the card on a slide other than the first. `start_card_rules` picks it from entity states instead: the first rule that matches wins, and `start_card` is the fallback. Each rule has a `card` (1-based) and either a single `entity` with `state` / `state_not`, or a list of `conditions` that must all hold. `state` and `state_not` take a value or a list.
+
+```yaml
+type: custom:css-swipe-card
+start_card: 2
+start_card_rules:
+  - card: 1
+    conditions:
+      - entity: binary_sensor.car_charging
+        state: "on"
+      - entity: switch.car_charger_connected
+        state: "on"
+cards:
+  - ...  # 1: live charging
+  - ...  # 2: totals
+  - ...  # 3: history
+```
+
+The card jumps to the chosen slide when it first appears, and scrolls there again only when the rules give a different answer — while charging starts or stops, for example. A slide the user swiped to stays put as long as the result is unchanged. Everything runs in the browser, so each device follows the entities on its own, with no helper. A card inside a hidden view or section, with no width yet, makes the jump as soon as it is laid out.
 
 ## Credits
 
