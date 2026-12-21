@@ -1,6 +1,6 @@
 class CssSwipeCard extends HTMLElement {
   static get version() {
-    return 'v2026.8';
+    return 'v2026.9';
   }
 
   constructor() {
@@ -8,6 +8,12 @@ class CssSwipeCard extends HTMLElement {
     this.attachShadow({ mode: 'open' });
     this.currentIndex = 0;
     this.resizeObserver = null;
+    // Any touch, drag, wheel or tap inside the card counts as the user taking
+    // over, so start_card_rules stop correcting the position until the rule
+    // result changes again.
+    for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
+      this.shadowRoot.addEventListener(type, () => { this._userMoved = true; }, { passive: true });
+    }
   }
 
   // Core setup and rendering methods
@@ -57,6 +63,11 @@ class CssSwipeCard extends HTMLElement {
     const html = this.getHtml();
 
     this.shadowRoot.innerHTML = `<style>${styles}</style>${html}`;
+    // A fresh slider starts on the first slide, whatever the previous one showed.
+    this.currentIndex = 0;
+    this._startTarget = undefined;
+    this._pendingStart = undefined;
+    this._userMoved = false;
 
     const cardContainer = this.shadowRoot.querySelector(`.${this.config.template}`);
     this._cards = [];
@@ -149,20 +160,43 @@ class CssSwipeCard extends HTMLElement {
       return;
     }
     const target = CssSwipeCard.startCardNumber(this.config, this._hass.states);
-    if (target === null || target === this._startTarget) {
-      if (this._pendingStart !== undefined) {
-        this.jumpToCard(this._pendingStart.index, this._pendingStart.smooth);
-      }
+    if (target === null) {
       return;
     }
-    const first = this._startTarget === undefined;
-    this._startTarget = target;
-    this.jumpToCard(target - 1, !first);
+    if (target !== this._startTarget) {
+      const first = this._startTarget === undefined;
+      this._startTarget = target;
+      this._userMoved = false;
+      this.jumpToCard(target - 1, !first);
+      return;
+    }
+    if (this._pendingStart !== undefined) {
+      this.jumpToCard(this._pendingStart.index, this._pendingStart.smooth);
+      return;
+    }
+    // Layout passes, snapping and section switches can put the slider back on
+    // the first slide after the jump. Until the user touches the card, keep it
+    // on the slide the rules chose.
+    if (!this._userMoved && !this._jumping && this.visibleIndex() !== target - 1) {
+      this.jumpToCard(target - 1, false);
+    }
+  }
+
+  visibleIndex() {
+    const slider = this.shadowRoot.querySelector(`.${this.config.template}`);
+    const first = this._cards && this._cards[0];
+    if (!slider || !first) return 0;
+    const isHorizontal = this.config.template === 'slider-horizontal';
+    const size = (isHorizontal ? first.clientWidth : first.clientHeight) + this.getSlideGap(slider, isHorizontal);
+    const pos = isHorizontal ? slider.scrollLeft : slider.scrollTop;
+    return size > 0 ? Math.round(pos / size) : 0;
   }
 
   // A swiper that has not been laid out yet (inside a hidden section) has no
-  // slide width to scroll by, so the jump waits until it has one.
-  jumpToCard(index, smooth) {
+  // slide width to scroll by, so the jump waits until it has one. An instant
+  // jump is checked on the following frames and repeated if the browser did
+  // not keep it.
+  jumpToCard(index, smooth, tries = 0) {
     const slider = this.shadowRoot.querySelector(`.${this.config.template}`);
     const first = this._cards && this._cards[0];
     const isHorizontal = this.config.template === 'slider-horizontal';
@@ -175,8 +209,24 @@ class CssSwipeCard extends HTMLElement {
     const safeIndex = Math.max(0, Math.min(Math.round(index), this._cards.length - 1));
     const position = safeIndex * (slideSize + this.getSlideGap(slider, isHorizontal));
     slider.scrollTo({ [isHorizontal ? 'left' : 'top']: position, behavior: smooth ? 'smooth' : 'instant' });
-    this.updateCurrentIndex();
-    this.updatePagination();
+    const settle = () => {
+      this._jumping = false;
+      this.updateCurrentIndex();
+      this.updatePagination();
+    };
+    if (smooth) {
+      settle();
+      return;
+    }
+    this._jumping = true;
+    requestAnimationFrame(() => {
+      const now = isHorizontal ? slider.scrollLeft : slider.scrollTop;
+      if (Math.abs(now - position) > 1 && tries < 20 && !this._userMoved) {
+        this.jumpToCard(safeIndex, false, tries + 1);
+        return;
+      }
+      settle();
+    });
   }
 
   // HTML and CSS generation methods
