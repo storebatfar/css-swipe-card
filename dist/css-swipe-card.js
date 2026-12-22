@@ -1,6 +1,6 @@
 class CssSwipeCard extends HTMLElement {
   static get version() {
-    return 'v2026.9';
+    return 'v2026.10';
   }
 
   constructor() {
@@ -41,6 +41,7 @@ class CssSwipeCard extends HTMLElement {
       slide_css_variable: null,
       start_card: null,
       start_card_rules: [],
+      claim_horizontal_swipes: false,
       cardId: this.cardId,
       ...config
     };
@@ -123,6 +124,9 @@ class CssSwipeCard extends HTMLElement {
       this.updateCurrentIndex();
       this.updatePagination();
     });
+    if (this.config.claim_horizontal_swipes) {
+      this.claimSwipes(slider);
+    }
     
     if (this._hass) {
       this.checkInputNumberState();
@@ -227,6 +231,39 @@ class CssSwipeCard extends HTMLElement {
       }
       settle();
     });
+  }
+
+  // Some cards inside a slide (apexcharts-card) call preventDefault on any sideways touchmove to scrub
+  // their tooltip, which kills the native scroll, so the slider can never be swiped from them.
+  // With claim_horizontal_swipes the slider listens in the capture phase - before any card below
+  // it - and stops propagation of a touch whose first movement runs along the swipe axis. Taps and
+  // cross-axis drags still reach the card.
+  static touchAxis(start, x, y, horizontal) {
+    const dx = Math.abs(x - start.x);
+    const dy = Math.abs(y - start.y);
+    if (!dx && !dy) return null;
+    return (horizontal ? dx >= dy : dy >= dx) ? 'own' : 'other';
+  }
+
+  claimSwipes(slider) {
+    const horizontal = this.config.template === 'slider-horizontal';
+    slider.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      this._swipe = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, axis: null } : null;
+    }, { capture: true, passive: true });
+    slider.addEventListener('touchmove', (e) => {
+      const s = this._swipe;
+      if (!s) return;
+      if (s.axis === null) {
+        s.axis = CssSwipeCard.touchAxis(s, e.touches[0].clientX, e.touches[0].clientY, horizontal);
+      }
+      if (s.axis === 'own') {
+        e.stopPropagation();
+      }
+    }, { capture: true, passive: true });
+    for (const type of ['touchend', 'touchcancel']) {
+      slider.addEventListener(type, () => { this._swipe = null; }, { capture: true, passive: true });
+    }
   }
 
   // HTML and CSS generation methods

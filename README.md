@@ -106,6 +106,7 @@ Add a card with type `custom:css-swipe-card`:
 | `current_slide_entity` | string | none | an `input_number` entity id | the card writes the visible slide number (1, 2, …) to this helper on every slide change and on load, so other cards can react to it — see [`Automations`](#automations) |
 | `start_card` | number | none | 1, 2, … | the slide the card opens on — see [`Start slide`](#start-slide) |
 | `start_card_rules` | list | none | rules with `card` and an entity state | pick the start slide from entity states, first match wins; the card also moves when the result changes — see [`Start slide`](#start-slide) |
+| `claim_horizontal_swipes` | boolean | `false` | `true` | swipe the slider even when the touch starts on a card that blocks sideways drags itself (apexcharts-card tooltip scrubbing); taps and cross-axis drags still reach the card |
 
 ## Drop shadows
 

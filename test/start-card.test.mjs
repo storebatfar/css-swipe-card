@@ -97,3 +97,32 @@ test('an instant jump the browser drops is retried on the next frame', () => {
   assert.equal(c.slider.scrollLeft, 316);
   assert.equal(c.currentIndex, 1);
 });
+
+test('touchAxis: first movement along the swipe axis is claimed', () => {
+  const s = { x: 100, y: 100 };
+  assert.equal(Card.touchAxis(s, 100, 100, true), null);
+  assert.equal(Card.touchAxis(s, 112, 103, true), 'own');
+  assert.equal(Card.touchAxis(s, 103, 112, true), 'other');
+  assert.equal(Card.touchAxis(s, 103, 112, false), 'own');
+});
+
+test('claimSwipes stops sideways touchmoves before they reach a child, lets vertical ones and taps through', () => {
+  const c = Object.create(Card.prototype);
+  c.config = { template: 'slider-horizontal' };
+  const handlers = {};
+  const slider = { addEventListener: (type, fn, opts) => { handlers[type] = { fn, opts }; } };
+  c.claimSwipes(slider);
+  assert.equal(handlers.touchmove.opts.capture, true);
+  const ev = (x, y) => { const e = { touches: [{ clientX: x, clientY: y }], stopped: false }; e.stopPropagation = () => { e.stopped = true; }; return e; };
+  handlers.touchstart.fn({ touches: [{ clientX: 100, clientY: 100 }] });
+  const m1 = ev(110, 102); handlers.touchmove.fn(m1);
+  const m2 = ev(90, 140); handlers.touchmove.fn(m2);
+  assert.ok(m1.stopped && m2.stopped, 'a gesture that starts sideways stays claimed');
+  handlers.touchend.fn({});
+  handlers.touchstart.fn({ touches: [{ clientX: 100, clientY: 100 }] });
+  const v = ev(102, 120); handlers.touchmove.fn(v);
+  assert.equal(v.stopped, false, 'vertical drags reach the child');
+  handlers.touchend.fn({});
+  const after = ev(150, 100); handlers.touchmove.fn(after);
+  assert.equal(after.stopped, false, 'no touch in progress after touchend (taps never move)');
+});
