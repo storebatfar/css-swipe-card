@@ -1,6 +1,6 @@
 class CssSwipeCard extends HTMLElement {
   static get version() {
-    return 'v2026.10';
+    return 'v2026.11';
   }
 
   constructor() {
@@ -777,7 +777,6 @@ class CssSwipeCard extends HTMLElement {
     this._hass = hass;
 
     if (!oldHass) {
-      this.setupInputNumberListener();
       this.checkInputNumberState();
       // A reload starts on the first slide; clear whatever the helper was left at.
       this.publishCurrentSlide();
@@ -802,15 +801,6 @@ class CssSwipeCard extends HTMLElement {
     }
   }
 
-  setupInputNumberListener() {
-    const inputNumberEntity = `input_number.${this.config.cardId}`;
-    this._hass.connection.subscribeEvents(
-      (event) => this.handleInputNumberChange(event),
-      'state_changed',
-      { entity_id: inputNumberEntity }
-    );
-  }
-
   checkInputNumberState() {
     const inputNumberEntity = `input_number.${this.config.cardId}`;
     const state = this._hass.states[inputNumberEntity];
@@ -825,23 +815,6 @@ class CssSwipeCard extends HTMLElement {
               this.resetInputNumber();
             }, 500);
           });
-        }
-      }
-    }
-  }
-
-  handleInputNumberChange(event) {
-    if (event.data.entity_id === `input_number.${this.config.cardId}`) {
-      const newState = event.data.new_state;
-      if (newState && newState.state) {
-        const inputNumber = parseFloat(newState.state);
-        if (inputNumber !== 0) {
-          const calcIndex = this.calcIndex(inputNumber);
-          if (calcIndex >= 0) {
-            this.scrollToCardByIndex(calcIndex).then(() => {
-              this.resetInputNumber();
-            });
-          }
         }
       }
     }
